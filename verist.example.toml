@@ -1,0 +1,81 @@
+# Verist 配置模板（复制为 verist.toml 或放于 .local/verist.toml 使用；verist.toml 已 .gitignore）
+
+[paths]
+# 正式校对工作区（存放 SQLite 状态、终审补丁与报告，勿与开发临时 .runtime/ 混用）
+workspace_dir = '.local/workspace'
+# 外部工具根目录（Windows 下请将 llama-server 路径加上 .exe 后缀）（llama-server、EPUBCheck 等）
+tools_dir = 'tools'
+# 本地模型权重与向量缓存根目录（GGUF、BGE-M3）
+models_dir = 'models'
+
+[tools]
+# 可留空以自动在 PATH 或 tools_dir 下探测，或填入绝对路径
+calibre_ebook_convert = ""
+llama_server = 'tools/llama-cpp/llama-server'
+epubcheck_jar = 'tools/epubcheck/epubcheck.jar'
+java_exe = ""
+
+[vram]
+# 绝不干涉本机 Ollama；启动本地 LLM 前实测空闲显存
+# 低于估算需求 + 安全缓冲时，直接进入 PAUSED_INSUFFICIENT_VRAM 等待用户决策
+safety_buffer_mb = 1024
+# Qwen4-35B-A3B UD-Q4_K_M 的本地推理显存估算（MB）
+local_llm_estimated_vram_mb = 8200
+aligner_estimated_vram_mb = 1800
+
+[align]
+# GGUF 向量模型；相对路径以配置文件所在目录为基准
+embedding_model = 'models/bge-m3-q8_0.gguf'
+# 每次嵌入请求的段落数，以及 llama-server 的 token 上下文容量
+batch_size = 32
+ctx_size = 2048
+# 对齐高置信度与灰区下限
+high_confidence = 0.62
+gray_confidence = 0.45
+# 1:0 英文漏段至少达到此字符数才标记疑似删节
+max_omission_anchor_chars = 40
+# 本地模型服务启动等待上限（秒）
+startup_timeout_sec = 90
+
+[llm]
+# 24 GB MoE 权重必须放在 NVMe SSD（勿放 SATA 机械盘）；可通过 .local/verist.toml 覆写路径
+# 本地审校模型路径；相对路径以配置文件目录为基准，本配置不会触发下载
+model_path = 'models/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf'
+# 上下文容量、单次生成上限与温度
+ctx_size = 16384
+max_tokens = 6144
+temperature = 0.6
+# Flash Attention："on"、"off" 或 "auto"
+flash_attn = "on"
+# 启动及请求超时（秒）
+startup_timeout_sec = 300
+request_timeout_sec = 300
+# 推理预算（token）；-1 表示不额外限制
+reasoning_budget = 3072
+top_p = 0.95
+top_k = 20
+min_p = 0.0
+presence_penalty = 0.0
+repeat_penalty = 1.0
+fit = "on"
+cache_type_k = "q8_0"
+cache_type_v = "q8_0"
+
+[glossary]
+# 确定性术语挖掘的最低出现次数与中文译名共识覆盖率
+min_occurrences = 3
+min_consensus_ratio = 0.60
+
+[edition_check]
+# 结构失配或疑似英文再版差异比例超过阈值时，进入 PAUSED_EDITION_MISMATCH 暂停提示
+max_unmatched_chapter_ratio = 0.15
+max_length_divergence_ratio = 0.25
+max_node_count_divergence_ratio = 0.30
+
+[export]
+# 默认导出模式："marked"（补译段落左侧极浅细线）或 "clean"（纯净无标记）
+default_mode = "marked"
+# 启用后为 dc:title 追加 [marked] / [clean]，分配确定性唯一 dc:identifier 并同步 EPUB 2 NCX dtb:uid，
+# 使多个版本在 Calibre/Kobo/KOReader 中共存不冲突；默认 false，content.opf 与 toc.ncx 原字节透传。
+tag_metadata = false
+marked_border_css = "border-left: 2px solid #999999; padding-left: 0.7em;"

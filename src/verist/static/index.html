@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Verist — 零剧透双语校对控制台</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="brand-bar">
+        <div class="brand-title">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span>Verist</span>
+          <span class="badge badge-subtle">LOCAL</span>
+        </div>
+        <button id="themeToggle" class="icon-btn" type="button" title="切换浅色 / 深色主题" aria-label="切换主题">◐</button>
+      </div>
+
+      <div class="sidebar-actions">
+        <button id="openNewModalBtn" class="btn btn-primary btn-block" type="button">+ 多源优选 / 新建运行</button>
+      </div>
+
+      <div class="sidebar-section-header">
+        <span>运行档案（零剧透）</span>
+        <button id="refreshRunsBtn" class="icon-btn" type="button" title="刷新列表">↻</button>
+      </div>
+      <div id="runsList" class="runs-list" role="list"></div>
+
+      <div class="sidebar-footer">
+        <div class="footer-label">本地工具链</div>
+        <div id="healthPanel" class="health-grid"></div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="main-area">
+      <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
+      <!-- Empty State -->
+      <section id="emptyState" class="empty-state">
+        <div class="empty-card">
+          <h1>Verist 双语电子书校对调度台</h1>
+          <p class="muted">
+            默认零剧透 · 节点级作用域锁 · 原书绝对只读 · 排版安全优先。
+            在左侧选择一个运行档案，或通过 Stage 0 多源体检新建任务。
+          </p>
+          <div class="empty-actions">
+            <button id="emptyNewBtn" class="btn btn-primary" type="button">多源优选 / 新建运行</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Active Run Workspace -->
+      <section id="runWorkspace" class="workspace hidden">
+        <!-- Header -->
+        <header class="workspace-header">
+          <div class="header-left">
+            <div class="run-heading">
+              <h1 id="activeRunTitle">—</h1>
+              <span id="activeRunStatus" class="badge">—</span>
+              <button id="toggleRenameBtn" class="btn btn-ghost btn-sm" type="button">重命名</button>
+            </div>
+            <div id="renameForm" class="inline-form rename-row hidden">
+              <input id="renameInput" class="input input-md" type="text" maxlength="80" placeholder="输入自定义任务名称（留空则清除别名）" />
+              <button id="saveRenameBtn" class="btn btn-primary btn-sm" type="button">保存</button>
+              <button id="cancelRenameBtn" class="btn btn-ghost btn-sm" type="button">取消</button>
+            </div>
+            <div id="activeRunMeta" class="meta-row mono muted"></div>
+          </div>
+          <div class="header-right">
+            <button id="refreshRunBtn" class="btn btn-ghost" type="button">刷新状态</button>
+          </div>
+        </header>
+
+        <!-- Pipeline Bar -->
+        <div class="pipeline-bar">
+          <div id="pipelineSteps" class="pipeline-steps"></div>
+          <div class="pipeline-controls">
+            <button id="btnAlign" class="btn btn-secondary btn-sm" type="button">执行对齐</button>
+            <button id="btnGlossary" class="btn btn-secondary btn-sm" type="button">挖掘术语</button>
+            <button id="btnTriage" class="btn btn-secondary btn-sm" type="button">异常初筛</button>
+            <select id="reviewPresetSelect" class="input input-xs review-select" title="复审范围与上限">
+              <option value="focus_all">重点类别 · 全量审完（漏译+表层+硬冲突）</option>
+              <option value="all_all">全部类别 · 全量审完（含漂移）</option>
+              <option value="batch_50">单批 50 条（快速试跑）</option>
+            </select>
+            <button id="btnReview" class="btn btn-primary btn-sm" type="button">本地复审</button>
+            <span id="pendingReviewBadge" class="badge badge-subtle mono hidden"></span>
+          </div>
+        </div>
+
+        <!-- Pre-Read Scope Guide Banner -->
+        <div id="scopeGuideBanner" class="scope-guide hidden">
+          <div class="scope-guide-head">
+            <div>
+              <div class="scope-guide-title">已准备就绪 · 下一步请确认复审范围</div>
+              <div class="muted small" id="scopeGuideDesc">
+                当前尚未授予任何作用域（授权 0 节点）。单本小说推荐直接授权全书完成校对后导出，主界面与导出仍保持严格零剧透；多篇合集可前往「结构与作用域锁」仅勾选目标篇目。
+              </div>
+            </div>
+            <div class="pause-actions">
+              <button id="guideGrantAndReviewBtn" class="btn btn-primary btn-sm" type="button">一键授权全书并开始复审（先校后读）</button>
+              <button id="guideOpenScopeBtn" class="btn btn-secondary btn-sm" type="button">前往自选章节</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Pause Decision Banner -->
+        <div id="pauseBanner" class="pause-banner hidden">
+          <div class="pause-head">
+            <div>
+              <div class="pause-title" id="pauseTitle">运行已暂停</div>
+              <div class="muted small" id="pauseDesc"></div>
+            </div>
+            <div id="pauseActions" class="pause-actions"></div>
+          </div>
+          <div id="pauseDiagnostics" class="diag-grid mono"></div>
+        </div>
+
+        <!-- Tabs -->
+        <nav class="tab-bar" role="tablist">
+          <button class="tab-btn active" data-tab="overview" role="tab" type="button">总览与作业</button>
+          <button class="tab-btn" data-tab="scope" role="tab" type="button">结构与作用域锁</button>
+          <button class="tab-btn" data-tab="patches" role="tab" type="button">授权补丁与导出</button>
+          <button class="tab-btn" data-tab="glossary" role="tab" type="button">术语与待审队列</button>
+        </nav>
+
+        <!-- Tab 1: Overview -->
+        <div id="tab-overview" class="tab-panel">
+          <div id="kpiGrid" class="kpi-grid"></div>
+          <div class="two-col">
+            <div class="panel">
+              <div class="panel-header">
+                <h2>对齐与复审分布（匿名）</h2>
+              </div>
+              <div id="distributionPanel" class="panel-body"></div>
+            </div>
+            <div class="panel">
+              <div class="panel-header">
+                <h2>后台作业记录</h2>
+                <span id="jobPollHint" class="muted small"></span>
+              </div>
+              <div id="jobsPanel" class="panel-body"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 2: Zero-Spoiler Structure & Scope Lock -->
+        <div id="tab-scope" class="tab-panel hidden">
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>匿名 Spine 结构（未授权范围零剧透）</h2>
+                <p class="muted small">仅展示匿名编号、节点数、字数与安全编辑分布；勾选行或输入精确 node_id 区间以解锁授权。</p>
+              </div>
+              <div class="scope-summary mono" id="scopeSummaryText"></div>
+            </div>
+            <div class="scope-toolbar">
+              <div class="inline-form">
+                <input id="scopeNodesInput" class="input mono" type="text" placeholder="精确 node_id 区间，例如 0001:xxxx:00001..0003:yyyy:00120" />
+                <input id="scopeLabelInput" class="input input-sm" type="text" placeholder="可选标签（如：已读篇目）" />
+                <button id="grantNodesBtn" class="btn btn-primary btn-sm" type="button">按节点授权</button>
+              </div>
+              <div class="inline-form">
+                <button id="grantFullBookBtn" class="btn btn-primary btn-sm" type="button">授权全书（先校后读）</button>
+                <button id="grantSelectedSpinesBtn" class="btn btn-secondary btn-sm" type="button">授权已勾选 Spine</button>
+                <button id="clearSpineSelBtn" class="btn btn-ghost btn-sm" type="button">清空勾选</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th class="col-check"><input id="selectAllSpines" type="checkbox" aria-label="全选" /></th>
+                    <th>匿名编号</th>
+                    <th>Spine</th>
+                    <th class="num">节点数</th>
+                    <th class="num">字数</th>
+                    <th>编辑安全分布</th>
+                    <th>授权进度</th>
+                    <th>首尾节点坐标</th>
+                  </tr>
+                </thead>
+                <tbody id="structureTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 3: Authorized Patches & Export -->
+        <div id="tab-patches" class="tab-panel hidden">
+          <div class="panel export-panel">
+            <div class="panel-header">
+              <h2>双模式无损导出 &amp; EPUBCheck</h2>
+              <span class="muted small">输出至受管工作区 exports/&lt;run_id&gt;/，原书绝不修改</span>
+            </div>
+            <div class="export-controls">
+              <div class="segmented" role="group" aria-label="导出模式">
+                <button type="button" class="seg-btn active" data-export-mode="marked">marked（左细线标记）</button>
+                <button type="button" class="seg-btn" data-export-mode="clean">clean（纯净无标记）</button>
+              </div>
+              <input id="exportOutName" class="input mono input-md" type="text" placeholder="默认 <run_id>_<mode>.epub" />
+              <label class="checkbox-label">
+                <input id="exportTagMetadata" type="checkbox" />
+                <span>打标书名/UUID</span>
+              </label>
+              <label class="checkbox-label">
+                <input id="exportRunCheck" type="checkbox" checked />
+                <span>附带 EPUBCheck</span>
+              </label>
+              <button id="exportBtn" class="btn btn-primary btn-sm" type="button">导出 EPUB</button>
+            </div>
+            <div id="exportResultBox" class="export-result hidden"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>未决与待人工复核挂起（默认零剧透）</h2>
+                <span id="unresolvedHint" class="muted small">读前导出自动保守保留原文，仅在读完后按需展开授权内详情。</span>
+              </div>
+              <div class="filter-bar">
+                <select id="unresolvedOutcomeFilter" class="input input-xs">
+                  <option value="">全部未决</option>
+                  <option value="NEEDS_HUMAN_REVIEW">待人工复核</option>
+                  <option value="UNCHECKABLE">无法完成检查</option>
+                  <option value="SKIPPED_LAYOUT_PROTECTED">排版保护跳过</option>
+                </select>
+                <button id="refreshUnresolvedBtn" class="btn btn-secondary btn-sm" type="button">刷新挂起</button>
+              </div>
+            </div>
+            <div id="unresolvedContainer" class="panel-body"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <h2>授权内校对补丁（原文 vs 修订）</h2>
+              <div class="filter-bar">
+                <label class="checkbox-label small" title="开启后先隐藏正文对比，点击单条卡片可临时展开">
+                  <input id="spoilerMaskChk" type="checkbox" checked />
+                  <span>先校后读防剧透遮罩</span>
+                </label>
+                <input id="patchKeyword" class="input input-sm" type="text" placeholder="按关键字定向检索..." />
+                <select id="patchVerdictFilter" class="input input-xs">
+                  <option value="ALL">全部状态</option>
+                  <option value="APPROVED">仅已通过 (APPROVED)</option>
+                  <option value="NEEDS_HUMAN_REVIEW">待人工复核 (NEEDS_HUMAN_REVIEW)</option>
+                  <option value="OTHER">其他状态</option>
+                </select>
+                <button id="searchPatchesBtn" class="btn btn-secondary btn-sm" type="button">查询</button>
+              </div>
+            </div>
+            <div id="patchesContainer" class="patches-list"></div>
+          </div>
+        </div>
+
+        <!-- Tab 4: Glossary & Tasks -->
+        <div id="tab-glossary" class="tab-panel hidden">
+          <div class="two-col">
+            <div class="panel">
+              <div class="panel-header">
+                <div>
+                  <h2>授权内众数术语表</h2>
+                  <span id="glossaryHint" class="muted small"></span>
+                </div>
+                <label class="checkbox-label small">
+                  <input id="variantsOnlyChk" type="checkbox" />
+                  <span>仅看异译</span>
+                </label>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table compact">
+                  <thead>
+                    <tr>
+                      <th>英文专名</th>
+                      <th>众数译名</th>
+                      <th class="num">频次</th>
+                      <th class="num">共识度</th>
+                      <th>异译候选</th>
+                    </tr>
+                  </thead>
+                  <tbody id="glossaryTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-header">
+                <div>
+                  <h2>授权内初筛任务切片</h2>
+                  <span id="tasksHint" class="muted small"></span>
+                </div>
+                <div class="filter-bar">
+                  <label class="checkbox-label small">
+                    <input id="unreviewedOnlyChk" type="checkbox" checked />
+                    <span>仅看未复审</span>
+                  </label>
+                  <label class="checkbox-label small">
+                    <input id="tasksSpoilerMaskChk" type="checkbox" checked />
+                    <span>防剧透遮罩</span>
+                  </label>
+                  <select id="taskKindFilter" class="input input-xs">
+                    <option value="">全部类别</option>
+                    <option value="suspected_omission">suspected_omission</option>
+                    <option value="surface_anomaly">surface_anomaly</option>
+                    <option value="fact_conflict">fact_conflict</option>
+                    <option value="alignment_drift">alignment_drift</option>
+                  </select>
+                </div>
+              </div>
+              <div id="tasksContainer" class="tasks-list"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Modal: Stage 0 Source Selection / New Run -->
+  <div id="newRunModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modalTitle">Stage 0 多源优选 / 新建运行</h2>
+        <button id="closeModalBtn" class="icon-btn" type="button" aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-tabs">
+        <button class="modal-tab active" data-modal-tab="select" type="button">多源体检与优选（支持 .azw3）</button>
+        <button class="modal-tab" data-modal-tab="direct" type="button">直接新建运行</button>
+      </div>
+
+      <!-- Modal Tab 1: Multi-source select -->
+      <div id="modal-select" class="modal-body">
+        <div class="field">
+          <label for="selZhPath">中文底本 EPUB 绝对路径（只读）</label>
+          <div class="input-with-btn">
+            <input id="selZhPath" class="input mono" type="text" placeholder="books/book_zh.epub" />
+            <button id="browseSelZhBtn" class="btn btn-secondary btn-sm" type="button">浏览本地文件…</button>
+          </div>
+        </div>
+        <div class="field">
+          <div class="field-head">
+            <label for="selEnPaths">英文候选源路径（每行一个，支持 .epub / .azw3 / .mobi）</label>
+            <button id="browseSelEnBtn" class="btn btn-secondary btn-sm" type="button">浏览添加多文件…</button>
+          </div>
+          <textarea id="selEnPaths" class="input mono textarea" rows="4" placeholder="books/candidate_a.epub&#10;books/candidate_b.azw3"></textarea>
+        </div>
+        <div class="field">
+          <label for="selRunLabel">任务名称（可选，仅作显示别名，不影响 run_id）</label>
+          <input id="selRunLabel" class="input" type="text" maxlength="80" placeholder="例如：伊岚翠十周年校对（留空则仅显示 run_id）" />
+        </div>
+        <div class="modal-row">
+          <label class="checkbox-label">
+            <input id="selInitRun" type="checkbox" />
+            <span>评估后自动以推荐源创建 Run</span>
+          </label>
+          <button id="runSelectSourceBtn" class="btn btn-primary" type="button">开始匿名体检</button>
+        </div>
+        <div id="selectSourceResult" class="select-result hidden"></div>
+      </div>
+
+      <!-- Modal Tab 2: Direct init -->
+      <div id="modal-direct" class="modal-body hidden">
+        <div class="field">
+          <label for="dirRunLabel">任务名称（可选，仅作显示别名，不影响 run_id）</label>
+          <input id="dirRunLabel" class="input" type="text" maxlength="80" placeholder="例如：无垠秘典已读篇目（留空则仅显示 run_id）" />
+        </div>
+        <div class="field">
+          <label for="dirZhPath">中文底本 EPUB 绝对路径（只读）</label>
+          <div class="input-with-btn">
+            <input id="dirZhPath" class="input mono" type="text" placeholder="books/book_zh.epub" />
+            <button id="browseDirZhBtn" class="btn btn-secondary btn-sm" type="button">浏览本地文件…</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="dirEnPath">英文源路径（可选，支持 .epub / .azw3 自动转档）</label>
+          <div class="input-with-btn">
+            <input id="dirEnPath" class="input mono" type="text" placeholder="books/book_en.epub" />
+            <button id="browseDirEnBtn" class="btn btn-secondary btn-sm" type="button">浏览本地文件…</button>
+          </div>
+        </div>
+        <div class="modal-row end">
+          <button id="createRunDirectBtn" class="btn btn-primary" type="button">创建运行快照</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>
